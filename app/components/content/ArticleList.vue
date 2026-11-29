@@ -3,7 +3,7 @@ import { breakpointsTailwind, useBreakpoints } from "@vueuse/core";
 import type { Article } from "~/app/types/article";
 
 const props = defineProps<{
-	articles: (Article & { globalIndex: number })[];
+	articles?: Article[] | null;
 }>();
 
 const breakpoints = useBreakpoints(breakpointsTailwind);
@@ -18,10 +18,13 @@ const shown = computed(() => {
 const route = useRoute();
 
 const articleRows = computed(() => {
+	const articles = props.articles;
+	if (!Array.isArray(articles)) return [];
+
 	const arrayOfArrays: (Article & { globalIndex: number })[][] = new Array(
 		shown.value,
 	);
-	props.articles.forEach((article, index) => {
+	articles.forEach((article, index) => {
 		if (route.path === "/" && index >= shown.value) return;
 		if (!arrayOfArrays[index % shown.value]) {
 			arrayOfArrays[index % shown.value] = [];
