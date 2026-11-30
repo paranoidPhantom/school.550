@@ -19,6 +19,8 @@ export default defineNuxtConfig({
 
 	monacoEditor: {
 		locale: "ru",
+		// Avoid missing Vite prebundle chunks when the editor loads lazily.
+		optimizeMonacoDeps: false,
 	},
 
 	mdc: {
