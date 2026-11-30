@@ -33,12 +33,12 @@
 		@apply opacity-80;
 	}
 	ul {
-		li {
+		> li {
 			@apply ml-6 list-disc;
 		}
 	}
 	ol {
-		li {
+		> li {
 			@apply ml-6 list-decimal;
 		}
 	}

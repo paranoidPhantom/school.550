@@ -16,6 +16,21 @@ export default defineNuxtConfig({
 	},
 
 	devtools: { enabled: true },
+	hooks: {
+		"nitro:config"(config) {
+			// Exclude dependencies from the root storage watcher, not Nuxt's component/import scans.
+			const root = config.devStorage?.root;
+			if (root?.driver === "fs" && typeof root.base === "string") {
+				const base = root.base.replaceAll("\\", "/");
+				root.ignore = [
+					...(root.ignore ?? ["**/node_modules/**", "**/.git/**"]),
+					"node_modules",
+					`${base}/**/node_modules`,
+					`${base}/**/node_modules/**`,
+				];
+			}
+		},
+	},
 
 	monacoEditor: {
 		locale: "ru",
