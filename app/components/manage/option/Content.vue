@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-// import type * as Monaco from "monaco-editor";
+import { parseMarkdown } from "@nuxtjs/mdc/runtime";
 
 const toast = useToast();
 const supabase = useSupabaseClient();
@@ -10,11 +10,8 @@ const pageSlugCookie = useCookie("editing_page_slug");
 
 const loading = ref(false);
 
-const state = reactive<{
-	slug: string;
-	open: boolean;
-	md: string;
-}>({ slug: pageSlugCookie.value ?? "", md: "", open: true });
+const selectedSlug = ref(pageSlugCookie.value ?? "");
+const draft = ref("");
 
 const { data: content, refresh: refreshContent } = await useAsyncData(
 	"content_list_sb",
@@ -32,24 +29,24 @@ const { data: content, refresh: refreshContent } = await useAsyncData(
 	},
 );
 
-const fetchedMD = computed(() => {
-	const md = content.value?.find((item) => item.slug === state.slug)?.md;
-	return md;
-});
+const selectedPage = computed(() =>
+	content.value?.find((item) => item.slug === selectedSlug.value),
+);
+const fetchedMD = computed(() => selectedPage.value?.md);
 
-onMounted(() => (state.md = fetchedMD.value ?? ""));
-
-watch(fetchedMD, (md) => {
-	if (md && state.slug) {
-		pageSlugCookie.value = state.slug;
-		return (state.md = md);
-	}
-});
+watch(
+	[selectedSlug, fetchedMD],
+	([slug, md]) => {
+		draft.value = md ?? "";
+		if (selectedPage.value) pageSlugCookie.value = slug;
+	},
+	{ immediate: true },
+);
 
 const newPageSlug = ref("");
 
 const createNewPage = async () => {
-	if (newPageSlug.value === state.slug) return;
+	if (newPageSlug.value === selectedSlug.value) return;
 	const slug = newPageSlug.value;
 	if (!slug || !slug.startsWith("/")) return;
 	loading.value = true;
@@ -67,26 +64,27 @@ const createNewPage = async () => {
 	}
 	await refreshContent();
 	loading.value = false;
-	state.slug = slug;
+	selectedSlug.value = slug;
 };
 
 const savePage = async () => {
-	if (state.md === fetchedMD.value) return;
-	const slug = state.slug;
-	if (!slug || !slug.startsWith("/")) return;
+	const md = draft.value;
+	if (!selectedPage.value || md === (fetchedMD.value ?? "")) return;
+	const slug = selectedSlug.value;
+	if (!slug.startsWith("/")) return;
 	loading.value = true;
 
 	try {
-    await $fetch("/api/content", {
-      method: "DELETE",
-      params: {
-        route: slug,
-      },
-    })
+		await $fetch("/api/content", {
+			method: "DELETE",
+			params: {
+				route: slug,
+			},
+		});
 		const { error } = await supabase
 			.from("content")
 			.update({
-				md: state.md,
+				md,
 				updated_at: new Date().toISOString(),
 			})
 			.eq("slug", slug);
@@ -111,7 +109,8 @@ defineShortcuts({
 });
 
 const promptDelete = async () => {
-	if (!fetchedMD.value) return;
+	if (!selectedPage.value) return;
+	const slug = selectedSlug.value;
 	toast.add({
 		title: "Удалить страницу",
 		description: "Вы уверены, что хотите удалить страницу?",
@@ -125,14 +124,17 @@ const promptDelete = async () => {
 						const { error } = await supabase
 							.from("content")
 							.delete()
-							.eq("slug", state.slug);
+							.eq("slug", slug);
 						if (error) throw error;
 						await refreshContent();
 						toast.add({
 							title: "Страница удалена",
 							description: "Страница удалена из базы данных",
 						});
-						pageSlugCookie.value = "";
+						if (selectedSlug.value === slug) {
+							selectedSlug.value = "";
+							pageSlugCookie.value = "";
+						}
 					} catch (error) {
 						toast.add({
 							title: "Ошибка удаления страницы",
@@ -148,17 +150,32 @@ const promptDelete = async () => {
 
 const colorMode = useColorMode();
 
-const { data: ast } = await useAsyncData(
-	"dev_content_fetch",
-	async () => {
-		const tree = await parseMarkdown(state.md);
-		return tree;
-	},
-	{
-		watch: [state],
-		server: false,
-	},
-);
+const ast = shallowRef<Awaited<ReturnType<typeof parseMarkdown>>>();
+const previewError = ref(false);
+
+onMounted(() => {
+	watch(
+		[selectedSlug, draft],
+		async ([slug, md], [previousSlug], onCleanup) => {
+			let stale = false;
+			onCleanup(() => (stale = true));
+			previewError.value = false;
+			if (slug !== previousSlug || !md) ast.value = undefined;
+			if (!md) return;
+
+			try {
+				const result = await parseMarkdown(md);
+				if (!stale) ast.value = result;
+			} catch (error) {
+				if (stale) return;
+				ast.value = undefined;
+				previewError.value = true;
+				console.error("Failed to parse Markdown preview", error);
+			}
+		},
+		{ immediate: true },
+	);
+});
 
 // const editor = ref<Monaco.editor.ICodeEditor | null>(null);
 
@@ -248,7 +265,7 @@ const { data: ast } = await useAsyncData(
 			<div>
 				<UButtonGroup class="w-full">
 					<UInputMenu
-						v-model="state.slug"
+						v-model="selectedSlug"
 						v-model:query="newPageSlug"
 						class="w-full"
 						:options="content"
@@ -266,7 +283,7 @@ const { data: ast } = await useAsyncData(
 					</UInputMenu>
 					{{ newPageSlug }}
 					<UTooltip
-						v-show="newPageSlug !== state.slug"
+						v-show="newPageSlug !== selectedSlug"
 						text="Создать страницу с вписанным в строку адресом"
 					>
 						<UButton
@@ -276,13 +293,13 @@ const { data: ast } = await useAsyncData(
 						/>
 					</UTooltip>
 					<UTooltip
-						v-show="fetchedMD"
+						v-show="selectedPage"
 						text="Переити к редактируемой странице"
 					>
 						<UButton
 							color="gray"
 							icon="material-symbols:eye-tracking-outline-rounded"
-							:to="state.slug"
+							:to="selectedSlug"
 							target="_blank"
 						/>
 					</UTooltip>
@@ -290,7 +307,7 @@ const { data: ast } = await useAsyncData(
 						<UButton
 							color="gray"
 							icon="akar-icons:save"
-							:disabled="fetchedMD === state.md || !fetchedMD"
+							:disabled="!selectedPage || draft === (fetchedMD ?? '')"
 							@click="savePage"
 						/>
 					</UTooltip>
@@ -298,30 +315,41 @@ const { data: ast } = await useAsyncData(
 						<UButton
 							color="red"
 							icon="material-symbols:delete-outline"
-							:disabled="!fetchedMD"
+							:disabled="!selectedPage"
 							@click="promptDelete"
 						/>
 					</UTooltip>
 				</UButtonGroup>
 			</div>
-			<div v-if="fetchedMD" class="flex flex-wrap">
+			<div v-if="selectedPage" class="flex flex-wrap">
 				<div
 					class="flex max-h-screen min-h-96 w-full flex-col overflow-hidden xl:!w-1/2 xl:flex-1"
 				>
-					<LazyMonacoEditor
-						v-model="state.md"
-						lang="markdown"
-						class="h-full flex-grow"
-						:options="{
-							theme:
-								colorMode.value === 'dark' ? 'vs-dark' : 'vs',
-						}"
-					/>
+					<ClientOnly>
+						<Suspense>
+							<LazyMonacoEditor
+								v-model="draft"
+								lang="markdown"
+								class="h-full flex-grow"
+								:options="{
+									theme:
+										colorMode.value === 'dark' ? 'vs-dark' : 'vs',
+								}"
+							/>
+						</Suspense>
+					</ClientOnly>
 				</div>
 				<MarkdownFormatter
 					class="max-h-screen w-full overflow-auto border border-gray-200 px-4 xl:w-1/2 dark:border-gray-800"
 				>
-					<MDCRenderer v-if="ast" :body="ast.body" :data="ast.data" />
+					<UAlert
+						v-if="previewError"
+						title="Не удалось отобразить предпросмотр"
+						color="red"
+					/>
+					<Suspense v-else>
+						<MDCRenderer v-if="ast" :body="ast.body" :data="ast.data" />
+					</Suspense>
 				</MarkdownFormatter>
 			</div>
 		</template>
