@@ -16,6 +16,15 @@ export default defineNuxtConfig({
 	},
 
 	devtools: { enabled: true },
+	hooks: {
+		"nitro:config"(config) {
+			// Exclude dependencies from the root storage watcher, not Nuxt's component/import scans.
+			const watchOptions = config.devStorage?.root?.watchOptions;
+			if (watchOptions && Array.isArray(watchOptions.ignored)) {
+				watchOptions.ignored.push(/(?:^|[/\\])node_modules(?:[/\\]|$)/);
+			}
+		},
+	},
 
 	monacoEditor: {
 		locale: "ru",

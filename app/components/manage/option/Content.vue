@@ -1,5 +1,8 @@
 <script lang="ts" setup>
 import { parseMarkdown } from "@nuxtjs/mdc/runtime";
+import { markPreviewSource, type PreviewRange } from "../visual/previewSource";
+
+defineProps<{ canUploadAttachments?: boolean }>();
 
 const toast = useToast();
 const supabase = useSupabaseClient();
@@ -12,6 +15,24 @@ const loading = ref(false);
 
 const selectedSlug = ref(pageSlugCookie.value ?? "");
 const draft = ref("");
+const editorMode = ref<"markdown" | "visual">("markdown");
+
+onMounted(() => {
+	const key = "admin_content_editor_mode";
+	try {
+		const saved = localStorage.getItem(key);
+		if (saved === "markdown" || saved === "visual") editorMode.value = saved;
+	} catch {
+		// The editor still works with browser storage disabled.
+	}
+	watch(editorMode, (mode) => {
+		try {
+			localStorage.setItem(key, mode);
+		} catch {
+			// Keep the current mode for this session.
+		}
+	});
+});
 
 const { data: content, refresh: refreshContent } = await useAsyncData(
 	"content_list_sb",
@@ -152,6 +173,26 @@ const colorMode = useColorMode();
 
 const ast = shallowRef<Awaited<ReturnType<typeof parseMarkdown>>>();
 const previewError = ref(false);
+const previewFormatter = ref<{ $el: HTMLElement }>();
+const previewSource = ref<{ slug: string; md: string }>();
+const hoveredRange = shallowRef<PreviewRange>();
+let highlighted: Element[] = [];
+
+function highlightPreview() {
+	for (const node of highlighted) node.classList.remove("manage-preview-highlight");
+	highlighted = [];
+	const range = hoveredRange.value;
+	if (editorMode.value !== "visual" || !range || previewSource.value?.slug !== selectedSlug.value || previewSource.value.md !== draft.value) return;
+	for (const node of previewFormatter.value?.$el.querySelectorAll("[data-manage-preview-offset]") ?? []) {
+		const offset = Number(node.getAttribute("data-manage-preview-offset"));
+		if (offset >= range.start && offset < range.end) {
+			node.classList.add("manage-preview-highlight");
+			highlighted.push(node);
+		}
+	}
+}
+
+watch([hoveredRange, draft, selectedSlug, editorMode, ast, previewFormatter], highlightPreview, { flush: "post" });
 
 onMounted(() => {
 	watch(
@@ -164,8 +205,13 @@ onMounted(() => {
 			if (!md) return;
 
 			try {
-				const result = await parseMarkdown(md);
-				if (!stale) ast.value = result;
+				const result = await parseMarkdown(md, {
+					configs: [{ unified: { post: (processor) => processor.use(markPreviewSource, md.length) } }],
+				});
+				if (!stale) {
+					previewSource.value = { slug, md };
+					ast.value = result;
+				}
 			} catch (error) {
 				if (stale) return;
 				ast.value = undefined;
@@ -325,9 +371,24 @@ onMounted(() => {
 				<div
 					class="flex max-h-screen min-h-96 w-full flex-col overflow-hidden xl:!w-1/2 xl:flex-1"
 				>
+					<div class="flex gap-1 px-2 pb-2" role="group" aria-label="Режим редактирования">
+						<UButton :variant="editorMode === 'markdown' ? 'soft' : 'ghost'" :aria-pressed="editorMode === 'markdown'" @click="editorMode = 'markdown'">Markdown</UButton>
+						<UButton :variant="editorMode === 'visual' ? 'soft' : 'ghost'" :aria-pressed="editorMode === 'visual'" @click="editorMode = 'visual'">Визуальный</UButton>
+					</div>
 					<ClientOnly>
 						<Suspense>
+							<LazyManageVisualEditor
+								v-if="editorMode === 'visual'"
+								:key="selectedSlug"
+								v-model="draft"
+								:slug="selectedSlug"
+								:pages="content ?? []"
+								:can-upload="canUploadAttachments ?? false"
+								@markdown="editorMode = 'markdown'"
+								@hover="hoveredRange = $event"
+							/>
 							<LazyMonacoEditor
+								v-else
 								v-model="draft"
 								lang="markdown"
 								class="h-full flex-grow"
@@ -340,6 +401,7 @@ onMounted(() => {
 					</ClientOnly>
 				</div>
 				<MarkdownFormatter
+					ref="previewFormatter"
 					class="max-h-screen w-full overflow-auto border border-gray-200 px-4 xl:w-1/2 dark:border-gray-800"
 				>
 					<UAlert
@@ -347,7 +409,7 @@ onMounted(() => {
 						title="Не удалось отобразить предпросмотр"
 						color="red"
 					/>
-					<Suspense v-else>
+					<Suspense v-else @resolve="highlightPreview">
 						<MDCRenderer v-if="ast" :body="ast.body" :data="ast.data" />
 					</Suspense>
 				</MarkdownFormatter>
@@ -356,4 +418,8 @@ onMounted(() => {
 	</div>
 </template>
 
-<style lang="scss" scoped></style>
+<style scoped>
+:deep(.manage-preview-highlight) {
+	@apply rounded bg-sky-100/80 dark:bg-sky-900/40;
+}
+</style>

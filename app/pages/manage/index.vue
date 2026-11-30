@@ -71,7 +71,7 @@ const { copy, copied, isSupported } = useClipboard({ source: uid.value });
 			</template>
 			<div v-if="perms" class="flex flex-col gap-4">
 				<ManageOptionRoot v-if="perms.includes('root')" />
-				<ManageOptionContent v-if="perms.includes('edit_content')" />
+				<ManageOptionContent v-if="perms.includes('edit_content')" :can-upload-attachments="perms.includes('fs')" />
 				<ManageOptionFS v-if="perms.includes('fs')" />
 				<ManageOptionHeader v-if="perms.includes('site-menu')" />
 				<ManageOptionAnnouncements
