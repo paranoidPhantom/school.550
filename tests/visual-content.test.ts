@@ -11,6 +11,7 @@ import {
 import {
 	writePageMetadata,
 	joinSource,
+	isSafeDocumentLabel,
 	listYaml,
 	pageMetadata,
 	readContainer,
@@ -25,6 +26,30 @@ import {
 	filePath,
 	localAssetPath,
 } from "../app/components/manage/visual/assets";
+
+test("HTML attributes decode once and retain their meaning when written", () => {
+	const block = readHtmlBlock(
+		'<img src="/image.png" alt="&copy; &amp;copy; &quot;">',
+	)!;
+	const alt = block.get("alt")!;
+	expect(alt).toBe('© &copy; "');
+	expect(block.write("alt", alt)).toBe(
+		'<img src="/image.png" alt="© &amp;copy; &quot;">',
+	);
+	expect(readHtmlBlock(block.write("alt", alt))?.get("alt")).toBe(alt);
+});
+
+test("document captions reject named slots and fences before changing source", () => {
+	const raw = "::Document\n---\nresource: file.pdf\n---\nПодпись\n::";
+	const block = readContainer(raw)!;
+	for (const caption of ["Подпись\n#default\nСлот", "  ::Document"]) {
+		expect(isSafeDocumentLabel(caption)).toBe(false);
+		expect(block.writeLabel(caption)).toBe(raw);
+	}
+	expect(block.writeLabel("Новая подпись")).toBe(
+		raw.replace("Подпись", "Новая подпись"),
+	);
+});
 
 test("loose numbered lists stay editable with their starting number and nested bullets", () => {
 	const source =

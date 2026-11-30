@@ -1,6 +1,12 @@
 <script setup lang="ts">
-import { isMap, isSeq } from "yaml";
-import { listYaml, readContainer, readFolder, writeFolder } from "./source";
+import { isAlias, isMap, isSeq } from "yaml";
+import {
+	isSafeDocumentLabel,
+	listYaml,
+	readContainer,
+	readFolder,
+	writeFolder,
+} from "./source";
 import type { BlockKind } from "./source";
 import { localAssetPath } from "./assets";
 import PageLink from "./PageLink.vue";
@@ -20,6 +26,15 @@ const rawText = (value: unknown) =>
 const resource = computed(() => rawText(source.value?.doc.get("resource")));
 const customServer = computed(() => rawText(source.value?.doc.get("server")));
 const label = computed(() => source.value?.slot.replace(/\r?\n$/, "") ?? "");
+const labelDraft = ref(label.value);
+watch(label, (value) => {
+	labelDraft.value = value;
+});
+const labelError = computed(() =>
+	isSafeDocumentLabel(labelDraft.value)
+		? undefined
+		: "Подпись не может содержать строки с разметкой MDC (:: или #default). Уберите разметку и попробуйте снова.",
+);
 const articles = computed(
 	() =>
 		listYaml(model.value, "articles") as
@@ -29,17 +44,20 @@ const articles = computed(
 const images = computed(
 	() => listYaml(model.value, "images") as string[] | undefined,
 );
-const validArticles = computed(() =>
-	articles.value?.every(
-		(item) => item && typeof item === "object" && !Array.isArray(item),
-	),
-);
+const validArticles = computed(() => {
+	const seq = source.value?.doc.get("articles", true);
+	return (
+		isSeq(seq) &&
+		!seq.items.some(isAlias) &&
+		articles.value?.every(
+			(item) => item && typeof item === "object" && !Array.isArray(item),
+		)
+	);
+});
 const validImages = computed(() =>
 	images.value?.every((item) => typeof item === "string"),
 );
-const safeLabel = computed(
-	() => !/^(?:[ \t]*:{2,}|[ \t]*#[ \t]*\w)/m.test(label.value),
-);
+const safeLabel = computed(() => isSafeDocumentLabel(label.value));
 
 function set(path: (string | number)[], value: string) {
 	const parsed = readContainer(model.value);
@@ -70,8 +88,8 @@ function move(key: string, index: number, step: number) {
 }
 
 function setLabel(text: string) {
-	// A slot fence on its own line is MDC syntax, not a printable label.
-	if (!/^[ \t]*:{2,}/m.test(text) && text !== label.value && source.value)
+	labelDraft.value = text;
+	if (!labelError.value && text !== label.value && source.value)
 		model.value = source.value.writeLabel(text);
 }
 
@@ -184,9 +202,9 @@ function thumbnail(url: unknown) {
 <template>
 	<div class="space-y-3">
 		<template v-if="kind === 'document' && source && safeLabel">
-			<UFormGroup label="Подпись документа">
+			<UFormGroup label="Подпись документа" :error="labelError">
 				<UTextarea
-					:model-value="label"
+					:model-value="labelDraft"
 					autoresize
 					@update:model-value="setLabel"
 				/>

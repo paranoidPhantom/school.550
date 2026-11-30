@@ -24,6 +24,7 @@
 		"@tiptap/starter-kit": "^3.35.1",
 		"@tiptap/suggestion": "3.35.1",
 		"@tiptap/vue-3": "^3.35.1",
+		"entities": "^4.5.0",
 		"jose": "^5.8.0",
 		"monaco-editor": "0.50.0",
 		"nuxt": "^4.1.2",

@@ -1,3 +1,5 @@
+import { decodeHTMLAttribute } from "entities";
+
 type Attribute = {
 	name: string;
 	value: string | undefined;
@@ -5,25 +7,6 @@ type Attribute = {
 	end: number;
 };
 
-const entities: Record<string, string> = {
-	amp: "&",
-	quot: '"',
-	apos: "'",
-	lt: "<",
-	gt: ">",
-	nbsp: "\u00a0",
-};
-const decode = (value: string) =>
-	value.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (original, key: string) => {
-		if (key.startsWith("#")) {
-			const hex = key[1]?.toLowerCase() === "x";
-			const code = Number.parseInt(key.slice(hex ? 2 : 1), hex ? 16 : 10);
-			return code > 0 && code <= 0x10ffff
-				? String.fromCodePoint(code)
-				: original;
-		}
-		return Object.hasOwn(entities, key) ? entities[key]! : original;
-	});
 const quote = (value: string) =>
 	'"' +
 	value
@@ -50,7 +33,7 @@ export function readHtmlBlock(raw: string) {
 		const value = match[2] ?? match[3] ?? match[4];
 		attributes.push({
 			name: match[1]!.toLowerCase(),
-			value: value == null ? undefined : decode(value),
+			value: value == null ? undefined : decodeHTMLAttribute(value),
 			start: end + match[0].indexOf(match[1]!),
 			end: attribute.lastIndex,
 		});

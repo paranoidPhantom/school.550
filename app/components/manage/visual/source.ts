@@ -127,6 +127,9 @@ export function joinSource(blocks: SourceBlock[], tail: string) {
 	return blocks.map((block) => block.before + block.raw).join("") + tail;
 }
 
+export const isSafeDocumentLabel = (value: string) =>
+	!/^[ \t]*(?::{2,}|#[ \t]*\w)/m.test(value);
+
 export function readContainer(raw: string) {
 	// Edit only simple, fenced prop maps. Preserve the opener, slot source and closing fence.
 	const match =
@@ -180,6 +183,7 @@ export function readContainer(raw: string) {
 			);
 		},
 		writeLabel(value: string) {
+			if (!isSafeDocumentLabel(value)) return raw;
 			// Keep YAML byte-for-byte when only the default slot changes.
 			return (
 				head +

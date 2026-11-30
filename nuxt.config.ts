@@ -19,9 +19,15 @@ export default defineNuxtConfig({
 	hooks: {
 		"nitro:config"(config) {
 			// Exclude dependencies from the root storage watcher, not Nuxt's component/import scans.
-			const watchOptions = config.devStorage?.root?.watchOptions;
-			if (watchOptions && Array.isArray(watchOptions.ignored)) {
-				watchOptions.ignored.push(/(?:^|[/\\])node_modules(?:[/\\]|$)/);
+			const root = config.devStorage?.root;
+			if (root?.driver === "fs" && typeof root.base === "string") {
+				const base = root.base.replaceAll("\\", "/");
+				root.ignore = [
+					...(root.ignore ?? ["**/node_modules/**", "**/.git/**"]),
+					"node_modules",
+					`${base}/**/node_modules`,
+					`${base}/**/node_modules/**`,
+				];
 			}
 		},
 	},

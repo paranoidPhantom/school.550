@@ -64,7 +64,7 @@ function editLink() {
 const validLink = computed(
 	() =>
 		!url.value.trim() ||
-		/^(https?:\/\/|mailto:|tel:|\/(?!\/)|#)/i.test(url.value.trim()),
+		/^(https?:\/\/|mailto:|tel:|\/(?!\/)|\.\.?\/|#)/i.test(url.value.trim()),
 );
 function applyLink() {
 	const instance = editor.value;
